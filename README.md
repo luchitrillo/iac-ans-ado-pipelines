@@ -232,6 +232,7 @@ Open the job URL printed by `Deploy-BB.ps1` and review the Tower output. Then ch
 <summary>The resource name is empty after deployment</summary>
 `Deploy-BB.ps1` reads the resource ID from the Tower output and matches it with the `bbName`. Check the building block name against the mapping in the script.
 </details>
+
 ## Contributing
 
 1. Create a feature branch from the main branch.
