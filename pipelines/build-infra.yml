@@ -1,0 +1,190 @@
+name: $(date:yyyy-MM-dd)$(rev:.r)-${{ parameters.environment }}
+
+trigger: none
+pr: none
+
+pool:
+  # vmImage: windows-latest
+  name: VMSS_WIN_STANDARD_EYGS_01
+
+parameters:
+- name: environment
+  displayName: "Environment"
+  type: string
+  default: Development
+  values:
+  - Development
+  - QA
+  - Staging
+  - UAT
+  - Production
+
+- name: location
+  displayName: "Location"
+  type: string
+  default: eastus
+
+- name: resourceGroupName
+  displayName: "Resource Group Name"
+  type: string
+  default: ''
+
+- name: logicApp
+  displayName: "Deploy Logic App?"
+  type: boolean
+  default: false
+
+- name: storageAccount
+  displayName: "Deploy Storage Account + File Share?"
+  type: boolean
+  default: false
+
+- name: serviceBus
+  displayName: "Deploy Service Bus?"
+  type: boolean
+  default: false
+
+- name: virtualNetwork
+  displayName: "Deploy Routable vNet? (IPAM)"
+  type: boolean
+
+- name: ipamLocation
+  displayName: "IPAM Location (Custom IPAM ID to be set for the vNet)"
+  type: string
+  default: ' '
+
+- name: ipRangeRegion
+  displayName: "IP Range Region"
+  type: string
+  default: "CoDev Americas VI"
+  values:
+  - "CoDev Americas"
+  - "CoDev Americas II"
+  - "CoDev Americas III"
+  - "CoDev Americas IV"
+  - "CoDev Americas V"
+  - "CoDev Americas VI"
+  - "CoDev Americas VII"
+  - "CoDev Americas VIII"
+
+- name: virtualNetworkName
+  displayName: "Virtual Network Name (if already exists)"
+  type: string
+  default: ' '
+
+- name: subnet
+  displayName: "Create routable subnet for AGW? (IPAM)"
+  type: boolean
+  default: false
+
+- name: subnetName
+  displayName: "Name of the AGW subnet (if it already exists)"
+  type: string
+  default: ' '
+
+- name: subnet2
+  displayName: "Create routable subnet for KaaS? (IPAM)"
+  type: boolean
+  default: false
+
+- name: subnet2Name
+  displayName: "Name of the KaaS subnet (if it already exists)"
+  type: string
+  default: ' '
+
+- name: deployAppGateway
+  displayName: "Deploy Application Gateway?"
+  type: boolean
+  default: false
+
+- name: appGatewayName
+  displayName: "Application Gateway Name (if it already exists)"
+  type: string
+  default: ' '
+
+- name: deployNsg
+  displayName: "Deploy NSG?"
+  type: boolean
+  default: false
+
+- name: sqlServer
+  displayName: "Deploy SQL Server? (requires subnet name)"
+  type: boolean
+  default: false
+
+- name: keyVaultName
+  displayName: "Required for new SQL Server: Key Vault Name"
+  type: string
+  default: ' '
+
+- name: sqlSubnetName
+  displayName: "Required for new SQL Server: Subnet Name (Must be in a routable vNet)"
+  type: string
+  default: ' '
+
+- name: sqlServerName
+  displayName: "SQL Server Name (if already exists)"
+  type: string
+  default: ' '
+
+- name: sqlDB
+  displayName: "Deploy SQL Database?"
+  type: boolean
+  default: false
+
+variables:
+  - name: variablesSelection
+    ? ${{ if in(parameters.environment, 'POC','Development','QA') }}
+    : value: "/pipelines/variables/infra-dev.yml"
+    ? ${{ if in(parameters.environment, 'Staging') }}
+    : value: "/pipelines/variables/infra-stg.yml"
+    ? ${{ if in(parameters.environment, 'UAT') }}
+    : value: "/pipelines/variables/infra-uat.yml"
+    ? ${{ if in(parameters.environment, 'Production') }}
+    : value: "/pipelines/variables/infra-prod.yml"
+
+  - name: secretsSelection
+    ? ${{ if in(parameters.environment, 'POC','Development','QA') }}
+    : value: "Secrets-NON-PROD"
+    ? ${{ if in(parameters.environment, 'Staging','UAT','Production') }}
+    : value: "Secrets-PROD"
+
+  - name: serviceConnectionSelection
+    ? ${{ if in(parameters.environment, 'POC','Development','QA') }}
+    : value: "NON-PROD"
+    ? ${{ if in(parameters.environment, 'Staging','UAT','Production') }}
+    : value: "PROD"
+
+stages:
+- stage: Create_Infrastructure
+  displayName: "Create Infrastructure in ${{ parameters.environment }}"
+  condition: ne(variables['Build.Reason'], 'PullRequest')
+  variables:
+  - template: ${{ variables.variablesSelection }}
+  - group: ${{ variables.secretsSelection }}
+  jobs:
+  - template: deploy-infra.yml
+    parameters:
+      serviceConnection: "${{ variables.serviceConnectionSelection }}"
+      environment: "${{ parameters.environment }}"
+      location: "${{ parameters.location }}"
+      resourceGroupName: "${{ parameters.resourceGroupName }}"
+      logicApp: "${{ parameters.logicApp }}"
+      storageAccount: "${{ parameters.storageAccount }}"
+      serviceBus: "${{ parameters.serviceBus }}"
+      virtualNetwork: "${{ parameters.virtualNetwork }}"
+      ipamLocation: "${{ parameters.ipamLocation }}"
+      ipRangeRegion: "${{ parameters.ipRangeRegion }}"
+      virtualNetworkName: "${{ parameters.virtualNetworkName }}"
+      subnet: "${{ parameters.subnet }}"
+      subnet2: "${{ parameters.subnet2 }}"
+      subnetName: "${{ parameters.subnetName }}"
+      subnet2Name: "${{ parameters.subnet2Name }}"
+      deployAppGateway: "${{ parameters.deployAppGateway }}"
+      appGatewayName: "${{ parameters.appGatewayName }}"
+      sqlServer: "${{ parameters.sqlServer }}"
+      keyVaultName: "${{ parameters.keyVaultName }}"
+      sqlSubnetName: "${{ parameters.sqlSubnetName }}"
+      sqlServerName: "${{ parameters.sqlServerName}}"
+      sqlDB: "${{ parameters.sqlDB }}"
+      deployNsg: "${{ parameters.deployNsg }}"

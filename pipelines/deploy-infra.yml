@@ -1,0 +1,530 @@
+parameters:
+- name: serviceConnection
+  type: string
+
+- name: environment
+  type: string
+
+- name: location
+  type: string
+
+- name: resourceGroupName
+  type: string
+
+- name: storageAccount
+  type: boolean
+
+- name: serviceBus
+  type: boolean
+
+- name: virtualNetwork
+  type: boolean
+
+- name: ipamLocation
+  type: string
+
+- name: ipRangeRegion
+  type: string
+
+- name: subnet
+  type: boolean
+
+- name: subnet2
+  type: boolean
+
+- name: subnetName
+  type: string
+
+- name: subnet2Name
+  type: string
+
+- name: virtualNetworkName
+  type: string
+
+- name: deployAppGateway
+  type: boolean
+
+- name: appGatewayName
+  type: string
+
+- name: deployNsg
+  type: boolean
+
+- name: sqlServer
+  type: boolean
+
+- name: keyVaultName
+  type: string
+
+- name: sqlSubnetName
+  type: string
+
+- name: sqlDB
+  type: boolean
+
+- name: sqlServerName
+  type: string
+
+- name: logicApp
+  type: boolean
+
+jobs:
+- deployment: Provisioning
+  environment: Infrastructure
+  displayName: "Provisioning ${{ parameters.environment }}"
+  variables:
+    - template: /pipelines/variables/infra-bb-template-id.yml
+  timeoutInMinutes: 0
+  strategy:
+    runOnce:
+      deploy:
+        steps:
+        - checkout: self
+        #Setup Vars - Trim inputs & Setup global variables for future usage
+        - pwsh: |
+            $environment = "${{ parameters.environment }}".Trim()
+            $location = "${{ parameters.location }}".Trim()
+            $resourceGroupName = "${{ parameters.resourceGroupName }}".Trim()
+            $sqlServerName = "${{ parameters.sqlServerName }}".Trim()
+            $keyVaultName = "${{ parameters.keyVaultName }}".Trim()
+            $ipamLocation = "${{ parameters.ipamLocation }}".Trim()
+            $ipRangeRegion = "${{ parameters.ipRangeRegion }}".Trim()
+            $virtualNetworkName = "${{ parameters.virtualNetworkName }}".Trim()
+            $subnetName = "${{ parameters.subnetName }}".Trim()
+            $subnet2Name = "${{ parameters.subnet2Name }}".Trim()
+            $sqlSubnetName = "${{ parameters.sqlSubnetName }}".Trim()
+            $appGatewayDomainNameLabel = "INFRA-AGW-$environment-$(Get-Random -Minimum 10000 -Maximum 99999)"
+
+            Write-Output "##vso[task.setvariable variable=var_environment]$environment"
+            Write-Output "##vso[task.setvariable variable=var_location]$location"
+            Write-Output "##vso[task.setvariable variable=var_owner]TEAM@domain.com"
+            Write-Output "##vso[task.setvariable variable=var_featureteam]TEAM"
+            Write-Output "##vso[task.setvariable variable=var_resourceGroupName]$resourceGroupName"
+            Write-Output "##vso[task.setvariable variable=var_ipRangeRegion]$ipRangeRegion"
+            Write-Output "##vso[task.setvariable variable=var_ipamLocation]$ipamLocation"
+            Write-Output "##vso[task.setvariable variable=var_virtualNetworkName]$virtualNetworkName"
+            Write-Output "##vso[task.setvariable variable=var_subnetName]$subnetName"
+            Write-Output "##vso[task.setvariable variable=var_subnet2Name]$subnet2Name"
+            Write-Output "##vso[task.setvariable variable=var_sqlServerName]$sqlServerName"
+            Write-Output "##vso[task.setvariable variable=var_keyVaultName]$keyVaultName"
+            Write-Output "##vso[task.setvariable variable=var_sqlSubnetName]$sqlSubnetName"
+            Write-Output "##vso[task.setvariable variable=var_appGatewayDomainNameLabel]$appGatewayDomainNameLabel"
+            Write-Output "##vso[task.setvariable variable=var_appGatewayBackendAddresses]$appGatewayBackendAddresses"
+          displayName: "Setup Vars"
+
+        #Deploy Logic App
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.logicApp }}, true)
+            displayName: "Deploy Logic App"
+            name: LA1
+            bbName: logic-app
+            templateId: ${{ variables.var_create_logicappID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_planType: "Consumption"
+
+        #Save Logic App Name
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=varx_logicAppName]$(LA1.name)"
+            Write-Host "Resource Name: $(LA1.name)"
+          condition: eq(${{ parameters.logicApp }}, true)
+          displayName: "Set Logic App Name (New)"
+          
+        #Apply tags for Logic App
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.logicApp }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(LA1.name)'
+
+        #Deploy Storage Account
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.storageAccount }}, true)
+            displayName: "Deploy Storage Account"
+            name: SA
+            bbName: storage-account
+            templateId: ${{ variables.var_create_storageaccountID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_storageAccountSku: "Standard_LRS"
+              var_storageAccountKind: "StorageV2"
+              var_storageAccountAccessTier: "Hot"
+              var_skipEndpointConfigSa: true
+              var_fileEncryptionEnabled: true
+              var_blobEncryptionEnabled: true
+              var_enableSoftDelete: true
+
+        #Save Storage Account Name
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=varx_storageAccountName]$(SA.name)"
+            Write-Host "Resource Name: $(SA.name)"
+          condition: eq(${{ parameters.storageAccount }}, true)
+          displayName: "Set Storage Account Name (New)"
+        
+        #Apply tags for Storage Account
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.storageAccount }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(SA.name)'
+
+        #Deploy Storage Account File Share
+        - task: AzureCLI@2
+          displayName: "Deploy Storage Account File Share"
+          condition: eq(${{ parameters.storageAccount }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            scriptType: ps
+            scriptLocation: inlineScript
+            inlineScript: |
+              $storageAccountName = "$(varx_storageAccountName)"
+              $safsEnvironment = "$(var_safsEnv)"
+              az storage share create --name safs-provisioning-$safsEnvironment --account-name $storageAccountName
+
+        #Deploy Service Bus
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.serviceBus }}, true)
+            displayName: "Deploy Service Bus"
+            name: SB1
+            bbName: service-bus
+            templateId: ${{ variables.var_create_servicebusID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_tier: "$(var_serviceBusSku)"
+
+        #Save Service Bus Name
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=varx_serviceBusName]$(SB1.name)"
+            Write-Host "Resource Name: $(SB1.name)"
+          condition: eq(${{ parameters.serviceBus }}, true)
+          displayName: "Set Service Bus Name (New)"
+
+        #Apply tags for Service Bus
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.serviceBus }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(SB1.name)'
+
+        #Pre-Check SQL Server
+        - pwsh: |
+            $isSqlServer = "${{ parameters.sqlServer }}" -eq "True"
+            $sqlServerName = "$(var_sqlServerName)"
+            if ($isSqlServer -and $sqlServerName -ne '') {
+              Write-Host "##vso[task.LogIssue type=warning;]Both Creation and Current Input for SQL Server were provided. Please clarify if you want to use the New or Current SQL Server options."
+              exit 1
+            }
+          displayName: "Pre-Check SQL Server"
+
+        #Deploy SQL Server
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.sqlServer }}, true)
+            displayName: "Deploy SQL Server"
+            name: SQL1
+            bbName: sql-server
+            templateId: ${{ variables.var_create_sqlserverID }}
+            inputs:
+              var_buildingBlockVersion: "V4.0.0"
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_keyVaultName: "$(var_keyVaultName)"
+              var_ipamOrganization: "$(var_ipamOrganization)"
+              var_subnetName: "$(var_sqlSubnetName)"
+              var_aadAdminGroupName: "$(var_aadAdminGroupName)"
+              var_aadAdminObjectID: "$(var_aadAdminObjectID)"
+              var_allowActiveDirectoryAdmin: true
+
+        #Save SQL Server Name
+        - pwsh: |
+            $isSqlServer = "${{ parameters.sqlServer }}" -eq "True"
+            $sqlServerName = "$(var_sqlServerName)"
+            if ($isSqlServer -and $sqlServerName -eq '') {
+              Write-Host "##vso[task.setvariable variable=varx_sqlServerName]$(SQL1.name)"
+              Write-Host "Resource Name: $(SQL1.name)"
+            } elseif (-not $isSqlServer -and $sqlServerName -ne '') {
+              Write-Host "##vso[task.setvariable variable=varx_sqlServerName]$sqlServerName"
+              Write-Host "Resource Name: $sqlServerName"
+            } elseif ($isSqlServer -and $sqlServerName -ne '') {
+              Write-Error "Both sqlServer is true and var_sqlServerName is provided. Please clarify if you want to use the new or current SQL Server."
+            }
+          displayName: "Set SQL server Name"
+        
+        #Apply tags for SQL Server
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.sqlServer }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(SQL1.name)'
+
+        #Deploy SQL Database
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.sqlDB }}, true)
+            displayName: "Deploy SQL Database"
+            name: SQLDB1
+            bbName: sql-database
+            templateId: ${{ variables.var_create_sqldatabaseID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_serverName: "$(varx_sqlServerName)"
+              var_dbSize: "$(var_sqlStorage)"
+
+        #Save SQL Database Name
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=var_sqlDBName]$(SQLDB1.name)"
+            Write-Host "Resource Name: $(SQLDB1.name)"
+          condition: eq(${{ parameters.sqlDB }}, true)
+          displayName: "Set SQL Database Name (New)"
+
+        #Pre-Check Virtual Network
+        - pwsh: |
+            $isVirtualNetwork = "${{ parameters.virtualNetwork }}" -eq "True"
+            $virtualNetworkName = "$(var_virtualNetworkName)"
+            if ($isVirtualNetwork -and $virtualNetworkName -ne '') {
+              Write-Host "##vso[task.LogIssue type=warning;]Both Creation and Current Input for Virtual Network were provided. Please clarify if you want to use the New or Current Virtual Network options."
+              exit 1
+            }
+          displayName: "Pre-Check Virtual Network"
+
+        #Create IP Name for Virtual Network
+        - task: PowerShell@2
+          displayName: Generate IP range name for VNET
+          condition: eq(${{ parameters.virtualNetwork }}, true)
+          inputs:
+            filePath: 'scripts/Generate-Name.ps1'
+            arguments: >
+              -resource "IP Range"
+              -variableName "var_ipRangeName"
+              -environment ${{ parameters.environment }}
+              -product_name "$(var_productName)"
+              -project_name "$(var_projectName)"
+              -region "${{ parameters.location }}"
+              -spnID $(var_spnId)
+              -spnSecret $(var-spnSecret)
+
+      #Create IP for Virtual Network
+        - task: PowerShell@2
+          displayName: Create IP Range for VNET
+          condition: and(succeeded(),eq(${{ parameters.virtualNetwork }}, true))
+          inputs:
+            filePath: 'scripts/Generate-Ipam-range.ps1'
+            arguments: >
+              -Region "${{ parameters.ipRangeRegion }}"
+              -Name "$(var_ipRangeName)"
+              -var_ipamOrganization "$(var_ipamOrganization)"
+              -NumberOfIps "$(var_vnetRequiredIps)"
+              -variableName "var_ipRangeName"
+              -spnID $(var_spnId)
+              -spnSecret $(var-spnSecret)
+
+        #Create Routable Virtual Network (for App GW)
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: and(succeeded(),eq(${{ parameters.virtualNetwork }}, true))
+            displayName: Deploy Virtual Network
+            name: VNET1
+            bbName: virtual-network
+            templateId: ${{ variables.var_create_virtual_networkID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_rolePurpose: "Virtual Network"
+              var_numberOfIps: "$(var_vnetRequiredIps)"
+              var_ipamOrganization: "$(var_ipamOrganization)"
+              var_ipamLocation: "${{ parameters.ipamLocation }}"
+              var_ipRangeName: "$(var_ipRangeName)"
+
+        #Set Virtual Network Name
+        - pwsh: |
+            $isVirtualNetwork = "${{ parameters.virtualNetwork }}" -eq "True"
+            $virtualNetworkName = "$(var_virtualNetworkName)"
+            if ($isVirtualNetwork -and $virtualNetworkName -eq '') {
+              Write-Host "##vso[task.setvariable variable=varx_virtualNetworkName]$(VNET1.name)"
+              Write-Host "Resource Name: $(VNET1.name)"
+            } elseif (-not $isVirtualNetwork -and $virtualNetworkName -ne '') {
+              Write-Host "##vso[task.setvariable variable=varx_virtualNetworkName]$virtualNetworkName"
+              Write-Host "Resource Name: $virtualNetworkName"
+            } elseif ($isVirtualNetwork -and $virtualNetworkName -ne '') {
+              Write-Error "Both virtualNetwork is true and var_virtualNetworkName is provided. Please clarify if you want to use the new or current Virtual Network."
+            }
+          condition: eq(${{ parameters.virtualNetwork }}, true)
+          displayName: "Set Virtual Network Name"
+        
+        # Apply tags for vnet 
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.virtualNetwork }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(VNET1.name)'
+
+        #Create Routable Subnet
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: and(succeeded(),eq(${{ parameters.subnet }}, true))
+            displayName: Deploy Subnet 1
+            name: SUBNET1
+            bbName: subnet
+            templateId: ${{ variables.var_create_subnetID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_requiredIps: "$(var_subnetRequiredIps)"
+              var_ipamOrganization: "$(var_ipamOrganization)"
+              var_ipamLocation: "${{ parameters.ipamLocation }}"
+
+        #Save subnet Name
+        - bash: |
+            echo "##vso[task.setvariable variable=var_subnetName]"${{ parameters.subnetName }}""
+          condition: eq(${{ parameters.subnet }}, false)
+          displayName: Set subnet 1 name
+        - bash: |
+            echo "##vso[task.setvariable variable=var_subnetName]"$(SUBNET1.name)""
+          condition: eq(${{ parameters.subnet }}, true)
+          displayName: Set subnet 1 name
+
+        #Create Routable Subnet
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: and(succeeded(),eq(${{ parameters.subnet2 }}, true))
+            displayName: Deploy Subnet 2
+            name: SUBNET2
+            bbName: subnet
+            templateId: ${{ variables.var_create_subnetID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_requiredIps: "$(var_subnetRequiredIps)"
+              var_ipamOrganization: "$(var_ipamOrganization)"
+              var_ipamLocation: "${{ parameters.ipamLocation }}"
+
+        #Save subnet Name
+        - bash: |
+            echo "##vso[task.setvariable variable=var_subnet2Name]"${{ parameters.subnet2Name }}""
+          condition: eq(${{ parameters.subnet2 }}, false)
+          displayName: Set subnet 2 name
+        - bash: |
+            echo "##vso[task.setvariable variable=var_subnet2Name]"$(SUBNET2.name)""
+          condition: eq(${{ parameters.subnet2 }}, true)
+          displayName: Set subnet 2 name
+
+        #Deploy Application Gateway
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.deployAppGateway }}, true)
+            displayName: "Deploy Application Gateway"
+            name: APPGTW
+            bbName: application-gateway-waf-v2
+            templateId: ${{ variables.var_create_applicationgatewaywafID }}
+            inputs:
+              var_resourceGroupName: $(var_resourceGroupName)
+              var_domainNameLabel: $(var_appGatewayDomainNameLabel)
+              var_vnetName: $(varx_virtualNetworkName)
+              var_subnetName: $(var_subnetName)
+              var_subnetId: "/subscriptions/$(var_azure_rm_subid)/resourceGroups/$(var_resourceGroupName)/providers/Microsoft.Network/virtualNetworks/$(varx_virtualNetworkName)/subnets/$(var_subnetName)"
+              var_routes:
+                - backendAddresses:
+                  - '$(var_wafBackendAddress)'
+
+        #Save Application Gateway Name
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=varx_appGatewayName]$(var_appGatewayName)"
+            Write-Host "Resource Name: $(var_appGatewayName)"
+          condition: and(eq(${{ parameters.deployAppGateway }}, false), ne('${{ parameters.appGatewayName }}', ' '))
+          displayName: "Set Application Gateway Name (Current)"
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=varx_appGatewayName]$(APPGTW.name)"
+            Write-Host "Resource Name: $(APPGTW.name)"
+          condition: eq(${{ parameters.deployAppGateway }}, true)
+          displayName: "Set Application Gateway Name (New)"
+        
+        # Apply tags for Application Gateway
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.deployAppGateway }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(APPGTW.name)'
+
+        #Create NSG
+        - template: templates/launch-bb.yml
+          parameters:
+            customCondition: eq(${{ parameters.deployNsg }}, true)
+            displayName: "Deploy Network Security Group"
+            name: NSG
+            bbName: network-security-group
+            templateId: ${{ variables.var_create_network_security_groupID }}
+            inputs:
+              var_resourceGroupName: "$(var_resourceGroupName)"
+              var_ipamUrl: "$(var_ipamUrl)"
+              var_ipamOrganization: "$(var_ipamOrganization)"
+              var_subnetName: "$(var_subnet2Name)"
+              var_subscriptionId: "$(var_subscriptionId)"
+
+        #Set NSG Name
+        - pwsh: |
+            Write-Host "##vso[task.setvariable variable=var_NSGName]$(NSG.name)"
+            Write-Host "Resource Name: $(NSG.name)"
+          condition: eq(${{ parameters.deployNsg }}, true)
+          displayName: "Set NSG Name"
+
+        # Apply tags for NSG 
+        - task: AzurePowerShell@5
+          displayName: 'Apply Feature Team Tags'
+          condition: eq(${{ parameters.deployNsg }}, true)
+          inputs:
+            azureSubscription: '${{ parameters.serviceConnection }}'
+            pwsh: true
+            azurePowerShellVersion: LatestVersion
+            scriptType: filePath
+            scriptPath: './scripts/Apply-Tags.ps1'
+            scriptArguments: >
+              -feature_team '$(var_featureteam)'
+              -ResourceGroupName '$(var_resourceGroupName)'
+              -ResourceName '$(NSG.name)'

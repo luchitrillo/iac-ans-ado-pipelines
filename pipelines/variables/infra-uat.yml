@@ -1,0 +1,26 @@
+variables:
+  var_aadAdminGroupName: XXX
+  var_aadAdminObjectID: XXX
+  var_atUser: $(var-atUser)
+  var_azure_rm_subid: XXX
+  var_chargeCode: "X-XXXXXXXX"
+  var_credentials: XXXXXX
+  var_deploymentId: "XXXXXX"
+  var_ipamOrganization: "XXXXX"
+  var_ipamUrl: "https://XXXX"
+  var_keyVaultName: "XXXXXXXXXXXXX"
+  var_omsResourceGroup: XXXXXXXXXXXXX
+  var_omsSubscriptionId: XXXXXXXXXXXXX-XXXXXXXXXXXXX-XXXXXXXXXXXXX
+  var_omsWorkspaceName: XXXXXXXXXXXXX
+  var_owner: TEAM@DOMAIN.COM
+  var_productApp: "XXXXXXXXXXXXX"
+  var_productName: "XXXXXXXXXXXXX"
+  var_projectName: "XXXXXXXXXXXXX"
+  var_safsEnv: "uat"
+  var_serviceBusSku: Standard
+  var_spnId: "XXXXXXXXXXXXX-XXXXXXXXXXXXX-XXXXXXXXXXXXX"
+  var_sqlStorage: "32"
+  var_subnetRequiredIps: "45" # Added for subnet size regarding /26 address space
+  var_subscriptionId: XXXXXXXXXXXXX-XXXXXXXXXXXXX-XXXXXXXXXXXXX
+  var_vnetRequiredIps: 128
+  var_wafBackendAddress: "XX.XX.XX.XX"

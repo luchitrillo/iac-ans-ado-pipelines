@@ -1,0 +1,58 @@
+parameters:
+- name: name
+  type: string
+
+- name: bbName
+  type: string
+
+- name: customCondition
+  type: string
+  default: " "
+
+- name: displayName
+  type: string
+
+- name: templateId
+  type: string
+
+# - name: credentials
+#   type: string
+#   default: "[1185,709,1599,4105,2644,$(var_credentials)]"
+
+- name: credentials
+  type: string
+  default: "[1185,709,1599,$(var_credentials)]"
+
+- name: inputs
+  type: object
+  default: {}
+  
+- name: castInts
+  type: boolean
+  default: true
+
+steps:
+- task: PowerShell@2
+  displayName: Generate BB parameters
+  condition: and(succeeded(), ${{ parameters.customCondition }})
+  inputs:
+    pwsh: true
+    filePath: "./scripts/Generate-BB-Params.ps1"
+    arguments: >
+      -action 'Create'
+      -extravars $('${{ convertToJson(parameters.inputs) }}' | ConvertFrom-Json)
+      -castInts $([System.Convert]::ToBoolean('${{ parameters.castInts }}'))
+
+- task: PowerShell@2
+  displayName: ${{ parameters.displayName }}
+  name: ${{ parameters.name }}
+  condition: and(succeeded(), ${{ parameters.customCondition }})
+  inputs:
+    filePath: "./scripts/Deploy-BB.ps1"
+    arguments: >
+      -user '$(var_atUser)'
+      -secret '$(var-atSecret)'
+      -templateId '${{ parameters.templateId }}'
+      -vars '$(params)'
+      -bbName '${{ parameters.bbName }}'
+      -credentials '${{ parameters.credentials }}'
