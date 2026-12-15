@@ -1,4 +1,4 @@
-# # CI/CD Azure DevOps Pipelines with Ansible Tower
+# CI/CD Azure DevOps Pipelines with Ansible Tower
 
 Provision Azure infrastructure through one parameterized Azure DevOps pipeline, using Ansible Tower building blocks, IPAM, and Azure resource tagging.
 
